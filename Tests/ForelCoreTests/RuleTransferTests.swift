@@ -15,7 +15,7 @@ import Testing
             enabled: true,
             conditionMatch: .any,
             recursionDepth: nil,
-            conditions: [Condition(ruleId: sourceId, kind: .name, operator: .contains, value: "Invoice")],
+            conditions: [Condition(ruleId: sourceId, kind: .name, operator: .contains, value: "Invoice", caseInsensitive: true)],
             actions: [Action(ruleId: sourceId, kind: .addTag, params: .object([ActionParam.tags: .stringArray(["Filed"])]), position: 0)]
         )
 
@@ -28,6 +28,7 @@ import Testing
         #expect(result.rules[0].folderId == "destination-folder")
         #expect(result.rules[0].conditionMatch == .any)
         #expect(result.rules[0].conditions[0].ruleId == result.rules[0].id)
+        #expect(result.rules[0].conditions[0].caseInsensitive)
         #expect(result.rules[0].actions[0].ruleId == result.rules[0].id)
     }
 

@@ -31,6 +31,7 @@ struct RuleTableView: View {
     let otherFolders: [WatchedFolder]
     let onEdit: (Rule) -> Void
     let onReview: (Rule) -> Void
+    let onExplain: (Rule) -> Void
     let onDelete: ([Rule]) -> Void
 
     var body: some View {
@@ -129,6 +130,7 @@ struct RuleTableView: View {
                 Button("Edit…") { onEdit(rule) }
                 if model.aiSettings.enabled {
                     Button("Review with AI…") { onReview(rule) }
+                    Button("Explain with AI…") { onExplain(rule) }
                 }
                 Divider()
                 Button("Move Up") { model.moveSelectedRule(by: -1) }

@@ -87,7 +87,7 @@ public enum RuleTransfer {
             ConditionGroup(
                 match: group.match,
                 conditions: group.conditions.map {
-                    Condition(ruleId: id, kind: $0.kind, operator: $0.operator, value: $0.value)
+                    Condition(ruleId: id, kind: $0.kind, operator: $0.operator, value: $0.value, caseInsensitive: $0.caseInsensitive)
                 }
             )
         }

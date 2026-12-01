@@ -363,7 +363,7 @@ public struct Rule: Codable, Equatable, Sendable {
             ConditionGroup(
                 match: group.match,
                 conditions: group.conditions.map {
-                    Condition(ruleId: ruleId, kind: $0.kind, operator: $0.operator, value: $0.value)
+                    Condition(ruleId: ruleId, kind: $0.kind, operator: $0.operator, value: $0.value, caseInsensitive: $0.caseInsensitive)
                 }
             )
         }

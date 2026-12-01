@@ -41,7 +41,7 @@ struct AISettingsPane: View {
                         Text("Write scripts and review rules with AI")
                             .font(.headline)
                             .foregroundStyle(Color.primary)
-                        Text("Adds Generate Code to script actions and Review with AI to the rule editor and the rule list's right-click menu. They run only when you press them.")
+                        Text("Adds Generate Code to script actions, Review with AI to the rule editor and the rule list's right-click menu, and Ask AI (write or explain a rule) to the rule list's toolbar and the editor. They run only when you press them.")
                             .font(.subheadline)
                             .foregroundStyle(Color.secondary)
                             .fixedSize(horizontal: false, vertical: true)

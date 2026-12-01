@@ -254,7 +254,15 @@ public extension Condition {
     /// have nothing to toggle; contents only gains the option for a regex,
     /// which otherwise keeps its own case rules.
     var offersCaseOption: Bool {
-        switch kind {
+        kind.offersCaseOption(for: `operator`)
+    }
+}
+
+public extension ConditionKind {
+    /// Whether a condition of this kind under `operator` can choose to
+    /// ignore letter case; see `Condition.offersCaseOption`.
+    func offersCaseOption(for operator: Operator) -> Bool {
+        switch self {
         case .name, .filePath, .finderComment, .spotlightMetadata,
              .downloadedFromWebsite, .downloadedWithApp, .rawWhereFromMetadata:
             return true

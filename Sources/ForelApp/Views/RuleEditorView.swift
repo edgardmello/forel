@@ -358,6 +358,8 @@ struct RuleEditorView: View {
                     }
                     .toggleStyle(.switch)
                     Spacer()
+                    ExplainRuleButton(rule: rule)
+                        .disabled(model.isTestingRule)
                     ReviewRuleButton(rule: rule) { edit, count, reviewId in
                         // A new review replaces one whose rule was never saved.
                         finishReview(.discarded)

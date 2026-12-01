@@ -81,6 +81,43 @@ public struct RuleEditError: Error, Equatable, CustomStringConvertible {
     }
 }
 
+/// A rule explained in plain words, in a shape the UI draws as a flow: when
+/// the rule runs, what it checks, what it does, and what to watch out for.
+public struct RuleWalkthrough: Equatable, Sendable {
+    public struct Step: Equatable, Sendable, Identifiable {
+        public var id: Int
+        public var title: String
+        public var detail: String
+
+        public init(id: Int, title: String, detail: String) {
+            self.id = id
+            self.title = title
+            self.detail = detail
+        }
+    }
+
+    /// One sentence: what the rule does overall.
+    public var headline: String
+    /// When the rule runs, in words; nil when there is nothing to say beyond
+    /// the folder it watches.
+    public var when: String?
+    /// One step per condition, in the order the rule checks them.
+    public var checks: [Step]
+    /// One step per action, in the order they run.
+    public var does: [Step]
+    /// Real risks only: deletions, overwrites, scripts, loops, overlaps with
+    /// other rules.
+    public var watchOut: [String]
+
+    public init(headline: String, when: String? = nil, checks: [Step] = [], does: [Step] = [], watchOut: [String] = []) {
+        self.headline = headline
+        self.when = when
+        self.checks = checks
+        self.does = does
+        self.watchOut = watchOut
+    }
+}
+
 // MARK: - Compact rule format
 
 /// The rule shape exchanged with the AI service: only what decides the
@@ -93,14 +130,25 @@ struct RuleBlueprint: Codable, Equatable {
         var kind: String
         var `operator`: String
         var value: String
+        /// Written only when on, so rules without the option read as before.
+        var caseInsensitive: Bool?
 
-        init(kind: String, operator: String, value: String) {
+        init(kind: String, operator: String, value: String, caseInsensitive: Bool? = nil) {
             self.kind = kind
             self.operator = `operator`
             self.value = value
+            self.caseInsensitive = caseInsensitive
         }
 
-        private enum CodingKeys: String, CodingKey { case kind, `operator`, value }
+        private enum CodingKeys: String, CodingKey { case kind, `operator`, value, caseInsensitive }
+
+        func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(kind, forKey: .kind)
+            try c.encode(`operator`, forKey: .operator)
+            try c.encode(value, forKey: .value)
+            try c.encodeIfPresent(caseInsensitive, forKey: .caseInsensitive)
+        }
 
         /// Models sometimes answer `"value": 10` for a number; accept it.
         init(from decoder: Decoder) throws {
@@ -114,6 +162,7 @@ struct RuleBlueprint: Codable, Equatable {
             case .bool(let flag): value = flag ? "true" : "false"
             default: value = ""
             }
+            caseInsensitive = try? c.decodeIfPresent(Bool.self, forKey: .caseInsensitive)
         }
     }
 
@@ -150,7 +199,7 @@ struct RuleBlueprint: Codable, Equatable {
         hasRecursionDepth = true
         conditionGroups = rule.conditionGroups.map { group in
             Group(match: group.match.rawValue, conditions: group.conditions.map {
-                Condition(kind: $0.kind.rawValue, operator: $0.operator.rawValue, value: $0.value)
+                Condition(kind: $0.kind.rawValue, operator: $0.operator.rawValue, value: $0.value, caseInsensitive: $0.caseInsensitive ? true : nil)
             })
         }
         actions = rule.actions.sorted { $0.position < $1.position }.map {
@@ -214,7 +263,8 @@ struct RuleBlueprint: Codable, Equatable {
                     problems.append("The \(kind.label) condition can't use “\(condition.operator)”.")
                     continue
                 }
-                conditions.append(ForelCore.Condition(ruleId: base.id, kind: kind, operator: op, value: condition.value))
+                let ignoresCase = (condition.caseInsensitive ?? false) && kind.offersCaseOption(for: op)
+                conditions.append(ForelCore.Condition(ruleId: base.id, kind: kind, operator: op, value: condition.value, caseInsensitive: ignoresCase))
             }
             groups.append(ConditionGroup(match: groupMatch, conditions: conditions))
         }
@@ -556,7 +606,7 @@ public enum RuleReviewer {
         How rules work:
         - recursionDepth: 0 = only the watched folder itself, N = N levels of subfolders, null = every subfolder. Subfolders themselves are items too.
         - conditionGroups: conditions inside a group combine by the group's match ("all" or "any"); groups combine by the rule's conditionMatch ("all", "any" or "none"). No conditions matches every file in scope.
-        - Text comparisons are case-sensitive, except extension (without the dot) and tags. The name condition compares the name without its extension ("is" also accepts the full name). matches_regex uses ICU regular expressions (add (?i) to ignore case); named groups like (?<year>\\d{4}) become {year} tokens in the actions and $FOREL_CAPTURE_YEAR in scripts.
+        - Text comparisons are case-sensitive, except extension (without the dot) and tags. To ignore letter case in a text condition (name, file_path, finder_comment, downloaded_from_website, downloaded_with_app, raw_where_from_metadata) set "caseInsensitive": true on it instead of writing a regex; kinds that already ignore case ignore the option. The name condition compares the name without its extension ("is" also accepts the full name). matches_regex uses ICU regular expressions (add (?i) to ignore case); named groups like (?<year>\\d{4}) become {year} tokens in the actions and $FOREL_CAPTURE_YEAR in scripts.
         - Tokens work only in these params: destination (move_to_folder, copy_to_folder), subfolder, rename pattern, comment, \
         notification_title and notification_body. These are the only tokens; any other {word} is not replaced and ends up \
         literally in the name (a folder called "{date}"), so never invent one:
@@ -726,6 +776,19 @@ public enum RuleReviewer {
 
             If this asks for changes or brings an idea worth applying, change the rule accordingly; if not, keep it as it is. \
             Answer with the same JSON object as before: the complete rule and an explanation that answers me and says what you changed, if anything.
+            """
+        case .author:
+            return """
+            My reply about the rule you wrote: \(feedback)
+
+            If this asks for changes or brings an idea worth applying, change the rule accordingly; if not, keep it as it is.
+            Answer with the same JSON object as before: the complete rule (with its name) and an explanation that answers me and says what you changed, if anything.
+            """
+        case .explain:
+            return """
+            My question about your explanation: \(feedback)
+
+            Answer with the same JSON object as before (headline, when, checks, does, watchOut), updated to answer me in plain words.
             """
         }
     }
@@ -1000,7 +1063,203 @@ public enum RuleReviewer {
         switch mode {
         case .review: return .review(try review(fromContent: content))
         case .edit: return .edit(try edit(fromContent: content, rule: rule, requireChange: false))
+        // A rule written from a description is read like an edit of a fresh rule.
+        case .author: return .edit(try author(fromContent: content, folderId: rule.folderId))
+        case .explain: return .explain(try explain(fromContent: content))
         }
+    }
+
+    // MARK: Authoring
+
+    /// Ask AI, "Create a Rule": write a new rule from the user's description.
+    public static func authorSystemPrompt(language: String, macOSVersion: String) -> String {
+        """
+        You write file-automation rules for Forel from a plain-language description. \(forelGuide(macOSVersion: macOSVersion))
+
+        Your job: turn what the user asks for into one rule for the watched folder, using only the conditions, operators, actions, params and tokens listed above, with values in the formats listed; Forel rejects a rule with anything else.
+        - Build the smallest rule that does what was asked: the fewest conditions that select exactly those files, then the actions in the order that gets the result. Don't add conditions or actions the user didn't ask for.
+        - Prefer cheap conditions (name, extension, kind, size, dates) and built-in actions over scripts. When only letter case should be ignored, set "caseInsensitive": true on the text condition instead of a regex.
+        - For a destination inside the watched folder prefer sort_into_subfolder with a path relative to it; move_to_folder and copy_to_folder take an absolute path. When the user doesn't say where files go, choose a sensible folder inside the watched folder and say so in the explanation.
+        - Never add actions that delete, run scripts or upload unless the user asked for them.
+        - The folder's other rules are listed for context: don't duplicate what one of them already does. When the request really needs another rule or another folder, write the one rule that fits this folder and describe the rest in the explanation.
+        - "name" is a short title in the user's language, in the style of the other rules' names. Forel saves the rule disabled; no need to mention that.
+        - recursionDepth is 0 (the watched folder only) unless the user mentions subfolders.
+
+        Reply with one JSON object only, no Markdown:
+        {"rule": {"name": "...", "conditionMatch": "all", "recursionDepth": 0, "conditionGroups": [{"match": "all", "conditions": [{"kind": "...", "operator": "...", "value": "...", "caseInsensitive": true}]}], "actions": [{"kind": "...", "params": {...}}]},
+         "explanation": "two or three short sentences in plain words: which files it catches and what it does with them, plus anything the user should check or any extra rule they need"}
+        Write the name and the explanation in \(language). Keep kinds, operators and param names in English as listed.
+        """
+    }
+
+    public static func authorUserMessage(request: String, folderPath: String?, otherRules: [Rule]) throws -> String {
+        let trimmed = request.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw ScriptGenerationError("Describe what the rule should do.") }
+        var parts: [String] = []
+        if let folderPath, !folderPath.isEmpty { parts.append("Watched folder: \(folderPath)") }
+        parts.append("What I want: \(trimmed)")
+        let siblings = otherRules.prefix(maximumSiblingRules)
+        if !siblings.isEmpty {
+            parts.append("Other rules of this folder, in the order they run (for context only):\n" + (try encodedJSON(siblings.map(RuleBlueprint.init))))
+        }
+        return parts.joined(separator: "\n\n")
+    }
+
+    public static func authorConversation(
+        request: String,
+        folderPath: String?,
+        otherRules: [Rule],
+        language: String = preferredLanguageName(),
+        macOSVersion: String = ProcessInfo.processInfo.operatingSystemVersionString
+    ) throws -> RuleReviewConversation {
+        RuleReviewConversation(mode: .author, messages: [
+            .init(role: "system", content: authorSystemPrompt(language: language, macOSVersion: macOSVersion)),
+            .init(role: "user", content: try authorUserMessage(request: request, folderPath: folderPath, otherRules: otherRules)),
+        ])
+    }
+
+    /// The rule the service wrote from a description, as a new rule of
+    /// `folderId`. It starts disabled: nothing runs until the user checks it
+    /// and turns it on in the editor. A rule with anything Forel doesn't
+    /// have is explained instead of returned.
+    static func author(fromContent content: String, folderId: String) throws -> RuleEdit {
+        let object = try Self.object(in: content)
+        guard let raw = object["rule"] ?? object["newRule"], !(raw is NSNull),
+              let ruleData = try? JSONSerialization.data(withJSONObject: raw),
+              let blueprint = try? JSONDecoder().decode(RuleBlueprint.self, from: ruleData) else {
+            throw ScriptGenerationError("The service didn't return a rule in Forel's format. Try again.")
+        }
+        // New rules start like the editor's: this folder only, disabled.
+        let base = Rule(folderId: folderId, name: "New Rule")
+        let result = blueprint.applied(to: base)
+        guard var rule = result.rule else {
+            throw RuleEditError(problems: result.problems)
+        }
+        if let name = text(blueprint.name) { rule.name = name }
+        rule.enabled = false
+        return RuleEdit(rule: rule, explanation: text(object["explanation"]))
+    }
+
+    /// The rule the service wrote from a description, in a chat-completions answer.
+    public static func author(fromResponse data: Data, statusCode: Int, folderId: String) throws -> RuleEdit {
+        try author(fromContent: try answerContent(data, statusCode: statusCode), folderId: folderId)
+    }
+
+    /// Ask the service to write a new rule of `folderId` from `request`.
+    public static func author(
+        request: String,
+        folderId: String,
+        folderPath: String?,
+        otherRules: [Rule],
+        settings: AISettings,
+        apiKey: String,
+        session: URLSession = .shared
+    ) async throws -> (RuleEdit, RuleReviewConversation) {
+        var conversation = try authorConversation(request: request, folderPath: folderPath, otherRules: otherRules)
+        let content = try await send(conversation, settings: settings, apiKey: apiKey, session: session)
+        let result = try Self.author(fromContent: content, folderId: folderId)
+        conversation.messages.append(.init(role: "assistant", content: content))
+        return (result, conversation)
+    }
+
+    // MARK: Explaining
+
+    /// Ask AI's explanation: the rule in plain words, in a shape Forel draws
+    /// as a flow (when, what it checks, what it does, what to watch out for).
+    public static func explainSystemPrompt(language: String, macOSVersion: String) -> String {
+        """
+        You explain file-automation rules for Forel to the person who owns them. \(forelGuide(macOSVersion: macOSVersion))
+
+        Your job: explain the rule the user sends so its owner understands it without knowing Forel's vocabulary. Describe what happens to their files, not the settings: never mention kinds, operators, params, JSON, tokens or rule mechanics by name. Say "the file's name" instead of "the name condition", "a folder named after today's date" instead of "{current_date}", "the Trash" instead of "move_to_trash", "the file's kind" instead of "kind is pdf".
+        - headline: one sentence, what the rule does overall, e.g. "Screenshots are sorted into folders by date."
+        - when: one short sentence on when it runs: which folder it watches and whether that includes subfolders, plus anything about timing the rule itself implies (only at night, only on Mondays). null when there is nothing special to say beyond the folder.
+        - checks: one step per condition, in the order the rule checks them, each with a short title ("Name contains CleanShot") and a one-sentence detail of what that means for a file, in plain words; mention when it ignores letter case. An empty list means every file in the folder. Say "all of these" or "any of these" when there is more than one and it matters.
+        - does: one step per action, in the order they run, each with a short title and a one-sentence detail of what happens to the file: real paths spelled out (abbreviate the home folder as ~), tokens described by their result ("the year, month and day of today"), a pattern described by the name it produces.
+        - watchOut: up to three real risks only, one sentence each: files it could delete or overwrite, scripts it runs, files it could act on twice, rules of this folder it overlaps with or that take the files first, files that match without the owner meaning to. An empty list when there are none.
+        Write everything in \(language).
+        Reply with one JSON object only, no Markdown:
+        {"headline": "...", "when": "..." or null, "checks": [{"title": "...", "detail": "..."}], "does": [{"title": "...", "detail": "..."}], "watchOut": ["..."]}
+        """
+    }
+
+    public static func explainUserMessage(rule: Rule, folderPath: String?, otherRules: [Rule]) throws -> String {
+        var parts: [String] = []
+        if let folderPath, !folderPath.isEmpty { parts.append("Watched folder: \(folderPath)") }
+        parts.append("Rule to explain:\n" + (try encodedJSON(RuleBlueprint(rule))))
+        let siblings = otherRules.filter { $0.id != rule.id }.prefix(maximumSiblingRules)
+        if !siblings.isEmpty {
+            parts.append("Other rules of this folder, in the order they run (for context only):\n" + (try encodedJSON(siblings.map(RuleBlueprint.init))))
+        }
+        return parts.joined(separator: "\n\n")
+    }
+
+    public static func explainConversation(
+        rule: Rule,
+        folderPath: String?,
+        otherRules: [Rule],
+        language: String = preferredLanguageName(),
+        macOSVersion: String = ProcessInfo.processInfo.operatingSystemVersionString
+    ) throws -> RuleReviewConversation {
+        RuleReviewConversation(mode: .explain, messages: [
+            .init(role: "system", content: explainSystemPrompt(language: language, macOSVersion: macOSVersion)),
+            .init(role: "user", content: try explainUserMessage(rule: rule, folderPath: folderPath, otherRules: otherRules)),
+        ])
+    }
+
+    /// The explanation in an answer's text. Every field is optional; an
+    /// answer with none of them is an error.
+    static func explain(fromContent content: String) throws -> RuleWalkthrough {
+        let object = try Self.object(in: content)
+        func steps(_ keys: String...) -> [RuleWalkthrough.Step] {
+            let entries = keys.lazy.compactMap { object[$0] as? [[String: Any]] }.first ?? []
+            return entries.enumerated().compactMap { index, entry -> RuleWalkthrough.Step? in
+                let title = text(entry["title"])
+                let detail = text(entry["detail"])
+                guard title != nil || detail != nil else { return nil }
+                return RuleWalkthrough.Step(id: index, title: title ?? detail ?? "", detail: title == nil ? "" : (detail ?? ""))
+            }
+        }
+        var watchOut: [String] = []
+        for key in ["watchOut", "cautions", "risks"] {
+            if let list = object[key] as? [Any] {
+                watchOut = list.compactMap { ($0 as? String).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } }.filter { !$0.isEmpty }
+            } else if let single = text(object[key]) {
+                watchOut = [single]
+            }
+            if !watchOut.isEmpty { break }
+        }
+        let result = RuleWalkthrough(
+            headline: text(object["headline"]) ?? text(object["summary"]) ?? "",
+            when: text(object["when"]),
+            checks: steps("checks", "conditions"),
+            does: steps("does", "actions"),
+            watchOut: watchOut
+        )
+        guard !result.headline.isEmpty || !result.checks.isEmpty || !result.does.isEmpty else {
+            throw ScriptGenerationError("The service returned an empty explanation.")
+        }
+        return result
+    }
+
+    /// The explanation in a chat-completions answer.
+    public static func explain(fromResponse data: Data, statusCode: Int) throws -> RuleWalkthrough {
+        try explain(fromContent: try answerContent(data, statusCode: statusCode))
+    }
+
+    /// Asks the service to explain `rule` in plain words.
+    public static func explain(
+        rule: Rule,
+        folderPath: String?,
+        otherRules: [Rule],
+        settings: AISettings,
+        apiKey: String,
+        session: URLSession = .shared
+    ) async throws -> (RuleWalkthrough, RuleReviewConversation) {
+        var conversation = try explainConversation(rule: rule, folderPath: folderPath, otherRules: otherRules)
+        let content = try await send(conversation, settings: settings, apiKey: apiKey, session: session)
+        let result = try Self.explain(fromContent: content)
+        conversation.messages.append(.init(role: "assistant", content: content))
+        return (result, conversation)
     }
 }
 
@@ -1012,6 +1271,10 @@ public struct RuleReviewConversation: Equatable, Sendable {
         case review
         /// Writing the rule with the chosen suggestions.
         case edit
+        /// Writing a new rule from the user's description.
+        case author
+        /// Explaining a rule in plain words.
+        case explain
     }
 
     public struct Message: Equatable, Sendable {
@@ -1037,4 +1300,6 @@ public struct RuleReviewConversation: Equatable, Sendable {
 public enum RuleReviewReply: Equatable, Sendable {
     case review(RuleReview)
     case edit(RuleEdit)
+    /// The answer to a question about an explanation.
+    case explain(RuleWalkthrough)
 }

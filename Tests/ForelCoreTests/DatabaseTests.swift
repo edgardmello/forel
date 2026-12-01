@@ -167,7 +167,7 @@ import SQLite3
         let original = makeRule(
             folderId: "folder",
             name: "RGI",
-            conditions: [makeCondition(.name, .contains, "Invoice", ruleId: "")],
+            conditions: [makeCondition(.name, .contains, "Invoice", ruleId: "", caseInsensitive: true)],
             actions: [makeAction(.rename, .object([ActionParam.pattern: .string("{name}")]), ruleId: "")]
         )
 
@@ -179,6 +179,7 @@ import SQLite3
         #expect(!copy.enabled)
         #expect(copy.conditionGroups.flatMap(\.conditions).allSatisfy { $0.ruleId == copy.id && $0.id != original.conditionGroups[0].conditions[0].id })
         #expect(copy.actions.allSatisfy { $0.ruleId == copy.id })
+        #expect(copy.conditions[0].caseInsensitive)
 
         let elsewhere = original.duplicated(inFolder: "other")
         #expect(elsewhere.folderId == "other")

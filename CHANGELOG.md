@@ -7,6 +7,7 @@ All notable changes to Forel are documented here. Format loosely follows
 
 ### Added
 
+- Ask AI (toolbar of the rules list, or the rule editor's footer): describe what you want in plain words and the AI writes the rule from what Forel can do, showing it as a flow — the folder, the checks, the steps — before you add it to the folder; it opens in the editor, disabled, for you to check, test and turn on. In the Explain tab the AI explains a rule in plain words — when it runs, what it checks, what it does, what to watch out for — as a step-by-step walkthrough, and you can ask follow-up questions in either tab. Settings ▸ AI explains what is sent to the service.
 - Text conditions (Name, File path, Finder comment, Spotlight, download metadata, and Contents with a regex) have an “Ignore case” option: with it on, CleanShot, cleanshot and CLEANSHOT all match, without writing a regex. Existing rules keep comparing case-sensitively until the option is turned on.
 
 ### Changed
@@ -24,6 +25,7 @@ All notable changes to Forel are documented here. Format loosely follows
 
 - The rule editor is titled “New Rule” when creating a rule and “Edit Rule” only when editing an existing one.
 - The rules table's Actions menu offers Enable All / Disable All for the folder again, with or without a selection, and rules can be dragged to a new position in execution order again (Move Up / Move Down stay for a single step).
+- Duplicating a rule, or exporting and importing it, keeps the “Ignore case” option of its text conditions.
 
 ## [1.4.0] - 2026-11-28
 

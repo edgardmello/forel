@@ -394,6 +394,9 @@ struct RuleReviewSheet: View {
                     edit = result
                     editConversation = next
                     remember { $0.addReply(feedback); $0.propose(result) }
+                case .explain:
+                    // Explanations belong to Ask AI (RuleAssistantSheet).
+                    break
                 }
                 lastReply = feedback
                 replyText = ""

@@ -111,7 +111,8 @@ struct RuleReviewerTests {
 
     @Test func promptsListEveryConditionAndAction() {
         for prompt in [RuleReviewer.reviewSystemPrompt(language: "English", macOSVersion: "26.0"),
-                       RuleReviewer.editSystemPrompt(language: "English", macOSVersion: "26.0")] {
+                       RuleReviewer.editSystemPrompt(language: "English", macOSVersion: "26.0"),
+                       RuleReviewer.authorSystemPrompt(language: "English", macOSVersion: "26.0")] {
             for kind in RuleSchema.conditionKinds {
                 #expect(prompt.contains("- \(kind.rawValue) ("), "missing condition \(kind.rawValue)")
             }
@@ -275,7 +276,8 @@ struct RuleReviewerTests {
 
     @Test func promptsListTheRealTokensAndWarnAgainstInventedOnes() {
         for prompt in [RuleReviewer.reviewSystemPrompt(language: "English", macOSVersion: "26.0"),
-                       RuleReviewer.editSystemPrompt(language: "English", macOSVersion: "26.0")] {
+                       RuleReviewer.editSystemPrompt(language: "English", macOSVersion: "26.0"),
+                       RuleReviewer.authorSystemPrompt(language: "English", macOSVersion: "26.0")] {
             for token in TokenExpander.builtInTokens {
                 #expect(prompt.contains("- {\(token.token)}: "), "missing token \(token.token)")
             }

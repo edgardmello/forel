@@ -21,6 +21,8 @@ import ForelCore
 struct RuleListView: View {
     @EnvironmentObject var model: AppModel
     @State private var editingRule: Rule?
+    /// Ask AI (write or explain a rule), when open.
+    @State private var assistantRequest: RuleAssistantRequest?
     /// Set when the editor opens on a rule Review with AI rewrote from the
     /// rule list's context menu.
     @State private var editingAIEdit: AIEditState?
@@ -103,6 +105,23 @@ struct RuleListView: View {
                         onClose: { reviewingRule = nil }
                     )
                 }
+                .sheet(item: $assistantRequest) { request in
+                    RuleAssistantSheet(
+                        request: request,
+                        folderPath: model.folders.first { $0.id == model.selectedFolderId }?.path,
+                        rules: model.rules,
+                        settings: model.aiSettings,
+                        onAdd: { rule in
+                            // The new rule opens in the editor, like one made
+                            // with New Rule, once this sheet is gone.
+                            assistantRequest = nil
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                                model.pendingNewRule = rule
+                            }
+                        },
+                        onClose: { assistantRequest = nil }
+                    )
+                }
                 .sheet(item: $model.previewResult) { result in
                     PreviewSheet(result: result, disabledRuleCount: model.rules.filter { !$0.enabled }.count) { model.previewResult = nil }
                 }
@@ -136,6 +155,16 @@ struct RuleListView: View {
                         }
                         .help("New Rule (⌘N)")
                         .disabled(model.selectedFolderId == nil)
+
+                        if model.aiSettings.enabled {
+                            Button {
+                                assistantRequest = RuleAssistantRequest(tab: .create)
+                            } label: {
+                                Label("Ask AI…", systemImage: "sparkles")
+                            }
+                            .help("Describe a rule in plain words and the AI writes it, or have the AI explain a rule in plain words")
+                            .disabled(model.selectedFolderId == nil)
+                        }
 
                         runNowControl
 
@@ -228,6 +257,7 @@ struct RuleListView: View {
                     otherFolders: otherFolders,
                     onEdit: { editingRule = $0 },
                     onReview: { reviewingRule = $0 },
+                    onExplain: { assistantRequest = RuleAssistantRequest(tab: .explain, rule: $0) },
                     onDelete: { targets in
                         model.selectedRuleIds = Set(targets.map(\.id))
                         isConfirmingDelete = true
